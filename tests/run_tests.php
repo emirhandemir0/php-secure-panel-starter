@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../src/Security.php';
 require_once __DIR__ . '/../src/Database.php';
+require_once __DIR__ . '/../src/RateLimiter.php';
 
 use App\Database;
+use App\RateLimiter;
 use App\Security;
 use App\UserRepository;
 
@@ -79,4 +81,16 @@ assertTrue($adminId > 0, 'Admin creation failed');
 $adminUser = $repo->authenticate('admin', 'AdminPass123!');
 UserRepository::requireRole($adminUser, 'admin');
 
-echo "ALL_PHP_TESTS_PASSED (6/6 assertions)\n";
+// 6. RateLimiter sliding-window guard
+RateLimiter::initTable($pdo);
+$limiter = new RateLimiter($pdo, 3, 60);
+$baseTs = 1_700_000_000;
+assertTrue($limiter->isAllowed('192.168.1.10', $baseTs), 'Fresh IP should be allowed');
+$limiter->recordFailure('192.168.1.10', $baseTs);
+$limiter->recordFailure('192.168.1.10', $baseTs + 10);
+$limiter->recordFailure('192.168.1.10', $baseTs + 20);
+assertTrue(!$limiter->isAllowed('192.168.1.10', $baseTs + 30), 'Blocked IP after 3 failures');
+assertTrue($limiter->isAllowed('192.168.1.10', $baseTs + 90), 'Window expiration should allow again');
+$limiter->clear('192.168.1.10');
+
+echo "ALL_PHP_TESTS_PASSED (7/7 assertions)\n";
